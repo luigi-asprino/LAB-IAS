@@ -1,0 +1,61 @@
+# =============================================================================
+# job_config.yaml — Custom Training Job con Spot VM su Vertex AI (Lezione 6)
+# =============================================================================
+#
+# Template parametrico: le variabili ${...} vengono sostituite con envsubst
+# prima del lancio (gcloud non espande le variabili d'ambiente nel file):
+#
+#   export PROJECT_ID="<ID_DEL_PROGETTO_GCP>" REGION=europe-west4 REPO=lab6-repo
+#   export BUCKET=<il-tuo-bucket> RUN_ID=lezione6
+#   envsubst < job_config.yaml > /tmp/job_config.yaml
+#   gcloud ai custom-jobs create --region=${REGION} --project=${PROJECT_ID} \
+#       --display-name=lab06-spot-checkpoint --config=/tmp/job_config.yaml
+#
+# Cosa succede in caso di preemption (documentazione Vertex AI):
+#   - Compute Engine reclama la Spot VM; il preavviso è best effort (≤ 30 s)
+#     e train_spot.py salva un checkpoint di emergenza su GCS
+#   - il job fallisce con errore STOCKOUT e viene ritentato automaticamente
+#     (fino a 6 tentativi); il tempo in coda o preemptato non è fatturato
+#   - al nuovo tentativo train_spot.py trova checkpoint_latest.pt su GCS
+#     e riprende da lì
+#
+# scheduling.strategy: SPOT
+#   VM Spot invece che on-demand. I job Spot si lanciano da gcloud/SDK/API:
+#   la console non supporta l'invio di job Spot.
+#
+# scheduling.restartJobOnWorkerRestart
+#   "Restarts the entire CustomJob if a worker gets restarted": se UN worker
+#   viene riavviato, Vertex AI riavvia TUTTI i worker. Serve ai job DDP non
+#   elastici, dove un worker che rientra da solo non può riunirsi al gruppo.
+#   Con un solo worker (questo job) non cambia nulla; lo lasciamo per il
+#   caso multi-worker. NON è ciò che rende il job ripartibile dopo una
+#   preemption: quello lo fanno i retry di Vertex AI + il checkpoint.
+# =============================================================================
+
+workerPoolSpecs:
+  - machineSpec:
+      machineType: n1-standard-4
+    replicaCount: 1
+    containerSpec:
+      imageUri: ${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO}/lab06-spot:v1
+      env:
+        - name: USE_SYNTHETIC
+          value: "1"            # "0" per leggere il dataset da GCS
+        - name: N_EPOCHS
+          value: "20"
+        - name: BATCH_SIZE
+          value: "128"
+        - name: LR
+          value: "0.05"
+        - name: CHECKPOINT_INTERVAL
+          value: "1"
+        - name: RUN_ID
+          value: "${RUN_ID}"
+        - name: GCS_BUCKET
+          value: "${BUCKET}"
+        - name: CKPT_TO_GCS      # checkpoint su GCS anche con dati sintetici
+          value: "1"
+
+scheduling:
+  strategy: SPOT
+  restartJobOnWorkerRestart: true

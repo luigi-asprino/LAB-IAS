@@ -1,8 +1,8 @@
 # =============================================================================
-# model.py — Modello per la Lezione 8: Elasticity e Fault-Tolerance
+# model.py — Modello per la Lezione 6: Elasticity e Fault-Tolerance
 # =============================================================================
 #
-# Identico alla Lezione 7 per continuità didattica: l'obiettivo di questa
+# Identico alle lezioni precedenti per continuità didattica: l'obiettivo di questa
 # lezione è il meccanismo di checkpoint e la gestione della preemption,
 # non l'architettura del modello.
 #

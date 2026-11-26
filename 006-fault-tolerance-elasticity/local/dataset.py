@@ -1,8 +1,9 @@
 # =============================================================================
-# dataset.py — Dataset per la Lezione 8: Elasticity e Fault-Tolerance
+# dataset.py — Dataset per la Lezione 6: Elasticity e Fault-Tolerance
 # =============================================================================
 #
-# Identico alla Lezione 7. Viene riusato direttamente.
+# Stesso dataset delle lezioni precedenti; aggiunge il supporto a sampler
+# riproducibili (train_spot.py) e distribuiti (train_elastic.py).
 #
 # In questa lezione il dataset sintetico è la scelta obbligata per gli
 # esercizi locali: il training deve durare abbastanza da permettere di
@@ -15,7 +16,7 @@ import os
 
 import numpy as np
 import torch
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import Dataset, DataLoader, RandomSampler
 from torch.utils.data.distributed import DistributedSampler
 
 
@@ -82,36 +83,46 @@ class GCSDataset(Dataset):
         return self.X[idx], self.y[idx]
 
 
+def build_dataset(seed: int = 42) -> Dataset:
+    """Sintetico (USE_SYNTHETIC=1, default) oppure letto da GCS."""
+    if os.environ.get("USE_SYNTHETIC", "1") == "1":
+        return SyntheticDataset(
+            n_samples=int(os.environ.get("N_SAMPLES", "4000")),
+            n_features=int(os.environ.get("N_FEATURES", "128")),
+            seed=seed,
+        )
+    bucket = os.environ.get("GCS_BUCKET", "")
+    if not bucket:
+        raise ValueError("USE_SYNTHETIC=0 richiede la variabile GCS_BUCKET")
+    return GCSDataset(bucket=bucket, path=os.environ.get("GCS_DATA_PATH",
+                                                         "datasets/mnist/train"))
+
+
 def build_dataloader(
     batch_size:  int  = 128,
-    shuffle:     bool = True,
+    sampler            = None,
+    generator:   torch.Generator | None = None,
     num_workers: int  = 0,
     seed:        int  = 42,
 ) -> tuple[DataLoader, Dataset]:
     """
     Costruisce il dataset e il DataLoader.
 
-    In questa lezione NON usiamo DistributedSampler: il job è single-node
-    (una sola VM Spot). L'obiettivo è il checkpoint, non il parallelismo.
+    - train_spot.py (single-node) passa un `generator`: lo shuffle è
+      riproducibile (seed + epoch), quindi dopo una preemption a metà epoch
+      si può rigenerare lo stesso ordine e saltare i batch già fatti.
+    - train_elastic.py passa un DistributedSampler: lo sharding dipende da
+      WORLD_SIZE e va ricostruito a ogni (ri)avvio dei worker.
     """
-    use_synthetic = os.environ.get("USE_SYNTHETIC", "1") == "1"
+    dataset = build_dataset(seed)
 
-    if use_synthetic:
-        dataset = SyntheticDataset(
-            n_samples=int(os.environ.get("N_SAMPLES", "4000")),
-            n_features=int(os.environ.get("N_FEATURES", "128")),
-            seed=seed,
-        )
-    else:
-        dataset = GCSDataset(
-            bucket=os.environ.get("GCS_BUCKET", "ias-luigi-asprino-bucket-eu"),
-            path="datasets/mnist/train",
-        )
+    if sampler is None:
+        sampler = RandomSampler(dataset, generator=generator)
 
     loader = DataLoader(
         dataset,
         batch_size=batch_size,
-        shuffle=shuffle,
+        sampler=sampler,
         num_workers=num_workers,
     )
     return loader, dataset
