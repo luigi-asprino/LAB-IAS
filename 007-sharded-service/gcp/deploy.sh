@@ -18,7 +18,7 @@
 # Uso:
 #   ./deploy.sh           # 2 shard (default)
 #   N_SHARDS=4 ./deploy.sh
-#   ./deploy.sh --delete  # elimina tutti i service Cloud Run
+#   ./deploy.sh --delete  # elimina tutti i service degli shard
 # =============================================================================
 
 set -euo pipefail
@@ -28,19 +28,28 @@ PROJECT="test-project-493915"
 REGION="europe-west4"
 REPO="ias-repo"
 N_SHARDS="${N_SHARDS:-2}"
-SERVICE_PREFIX="lab09-shard"
-IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/lab09-sharded:v1"
+SERVICE_PREFIX="lab07-shard"
+IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/lab07-sharded:v1"
 
 # ── Gestione --delete ────────────────────────────────────────────────────────
 if [[ "${1:-}" == "--delete" ]]; then
     echo "=== Eliminazione dei service Cloud Run ==="
-    for (( sid=0; sid<N_SHARDS; sid++ )); do
-        SERVICE="${SERVICE_PREFIX}-${sid}"
+    # Cerca i service esistenti invece di contare fino a N_SHARDS: così vengono
+    # eliminati tutti, anche dopo un deploy con un numero di shard diverso.
+    SERVICES=$(gcloud run services list \
+        --region="$REGION" \
+        --project="$PROJECT" \
+        --filter="metadata.name~^${SERVICE_PREFIX}-[0-9]+$" \
+        --format="value(metadata.name)")
+    if [[ -z "$SERVICES" ]]; then
+        echo "  Nessun service ${SERVICE_PREFIX}-* trovato"
+    fi
+    for SERVICE in $SERVICES; do
         echo "  Eliminazione ${SERVICE}..."
         gcloud run services delete "$SERVICE" \
             --region="$REGION" \
             --project="$PROJECT" \
-            --quiet || echo "  (non trovato, skip)"
+            --quiet
     done
     echo "=== Cleanup completato ==="
     exit 0

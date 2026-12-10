@@ -109,7 +109,7 @@ print(f"[init] Pronto su porta {PORT}")
 #   - Pickled tensors → semplice ma non cross-language
 #
 # Per un tensore (1, 16, 256) in float32:
-#   JSON:   ~200 KB (lista anniddata di float, molto overhead)
+#   JSON:   ~85 KB  (lista annidata di float, molto overhead)
 #   Binary: ~16 KB  (1 × 16 × 256 × 4 byte)
 # Il trade-off JSON vs binary è esattamente uno degli esperimenti della lezione.
 
@@ -247,6 +247,9 @@ def forward():
         shard_times  = result.get("shard_times_ms", [])
         shard_times.insert(0, round(t_compute_ms, 2))  # prependi il nostro tempo
         result["shard_times_ms"] = shard_times
+        # Sovrascrive la latenza dello shard a valle: risalendo la catena, shard 0
+        # scrive per ultimo il tempo dell'intera pipeline.
+        result["latency_ms"] = round(t_total_ms, 2)
         return jsonify(result)
 
     else:
@@ -265,7 +268,12 @@ def info():
     Restituisce informazioni dettagliate sul modello di questo shard.
     Utile per debug e per verificare che tutti gli shard abbiano
     la stessa configurazione del modello.
+
+    Parametri opzionali in query string, usati per stimare il tensore di
+    attivazione: /info?batch_size=8&seq_len=64 (default 1 e 16).
     """
+    batch_size = request.args.get("batch_size", default=1, type=int)
+    seq_len    = request.args.get("seq_len", default=16, type=int)
     return jsonify({
         "shard_id":       SHARD_ID,
         "n_shards":       N_SHARDS,
@@ -273,7 +281,7 @@ def info():
         "d_model":        D_MODEL,
         "param_count":    model.param_count(),
         "param_mb":       round(model.param_bytes() / 1024 / 1024, 2),
-        "activation_kb":  round(model.activation_bytes() / 1024, 2),
+        "activation_kb":  round(model.activation_bytes(batch_size, seq_len) / 1024, 2),
         "next_shard":     NEXT_SHARD or None,
     })
 

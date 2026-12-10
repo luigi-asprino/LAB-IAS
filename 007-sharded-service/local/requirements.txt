@@ -1,4 +1,4 @@
-# requirements.txt — Lezione 9: Sharded Service Pattern
+# requirements.txt — Lezione 7: Sharded Service Pattern
 #
 # Installazione:
 #   pip install -r requirements.txt

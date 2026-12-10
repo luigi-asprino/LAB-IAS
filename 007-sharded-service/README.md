@@ -1,5 +1,7 @@
 #  Sharded Service Pattern
 
+**Slide della lezione:** [007-Sharded Service Pattern (Google Slides)](https://docs.google.com/presentation/d/1-mqgv_BlUVaSM9nenHmCQBu8WZTQJVF-XTz4SMXBXSw/edit?usp=sharing)
+
 ## Panoramica
 
 Questa lezione affronta il problema del **serving di modelli di grandi dimensioni**:
@@ -10,21 +12,25 @@ La soluzione è il **layer sharding**: il modello viene suddiviso in partizioni
 (*shard*) di layer contigui, ognuna ospitata da un processo indipendente.
 Le richieste attraversano gli shard in sequenza, come in una pipeline.
 
+> **Semplificazione:** il modello del laboratorio non ha *positional encoding*,
+> quindi non tiene conto dell'ordine dei token. Per osservare il pattern di sharding
+> non è rilevante; in un Transformer reale andrebbe aggiunto nello shard 0.
+
 **Collegamento con le lezioni precedenti**
 
-| Lezione | Pattern | Riuso in L9 |
+| Lezione | Pattern | Riuso in L7 |
 |---------|---------|-------------|
-| L5 | Containerizzazione + Custom Job | Dockerfile e Artifact Registry |
-| L6 | Parameter Server | Confronto architetturale (star vs catena) |
-| L7 | Collective Communication | Confronto (all-reduce vs pipeline) |
-| L8 | Fault Tolerance + Checkpoint | Domanda di approfondimento sulla resilienza |
+| L4 | Containerizzazione + Custom Job | Dockerfile e Artifact Registry |
+| L5 | Parameter Server | Confronto architetturale (star vs catena) |
+| L5 | Collective Communication | Confronto (all-reduce vs pipeline) |
+| L6 | Fault Tolerance + Checkpoint | Domanda di approfondimento sulla resilienza |
 
 ---
 
 ## Struttura del repository
 
 ```
-009-sharded-serving/
+007-sharded-service/
 ├── local/
 │   ├── model.py              # ShardedTransformer: Transformer partizionabile
 │   ├── shard_server.py       # Server Flask per ogni shard
@@ -106,17 +112,21 @@ Output (logit): [[0.123, -0.456]]
 
 Latenza lato client:  38.4 ms
 Latenza pipeline:     35.1 ms
-Tempo per shard:      [12.3, 22.8] ms
-  Shard più lento:    shard 1 (22.8 ms)
+Tempo per shard:      [12.3, 12.9] ms
+  Shard più lento:    shard 1 (12.9 ms)
 ```
 
 Osservazioni da discutere:
-- Perché shard 1 è più lento di shard 0?  
-  *(Shard 1 non ha NEXT_SHARD da chiamare, ma ha la head di classificazione.
-  La differenza principale è la latenza di serializzazione JSON del tensore
-  di attivazione, che paga solo shard 0.)*
+- Uno shard è sistematicamente più lento dell'altro? Ripetete la richiesta più volte.  
+  *(`shard_times_ms` misura solo il forward locale. I due shard hanno 4 blocchi
+  ciascuno, e il costo di embedding e head è piccolo: ci si aspettano tempi simili.
+  Differenze occasionali dipendono dal warm-up e dalla contesa della CPU.)*
+- Perché la latenza pipeline è maggiore della somma dei tempi per shard?  
+  *(Il resto è serializzazione e deserializzazione JSON dei tensori e
+  trasporto HTTP tra gli shard.)*
 - Quanta è la differenza tra latenza lato client e latenza pipeline?  
-  *(La differenza è il round-trip HTTP client→shard 0)*
+  *(È il round-trip HTTP client→shard 0, compresa la codifica e decodifica
+  di richiesta e risposta lato client.)*
 
 ---
 
@@ -205,16 +215,102 @@ Capire quanto pesa il tensore che viaggia in rete tra shard:
 # Da Python interattivo
 import requests
 resp = requests.get("http://localhost:8080/info").json()
-print(f"Attivazione per richiesta: {resp['activation_kb']} KB")
 print(f"Parametri totali shard 0: {resp['param_count']:,}")
 print(f"Dimensione modello shard 0: {resp['param_mb']} MB")
+
+# Come cresce il tensore di attivazione con batch e lunghezza della sequenza
+for batch, seq in [(1, 16), (8, 16), (1, 64), (8, 64)]:
+    resp = requests.get("http://localhost:8080/info",
+                        params={"batch_size": batch, "seq_len": seq}).json()
+    print(f"batch={batch}, seq_len={seq}: {resp['activation_kb']} KB")
 ```
 
-Poi modifica `SEQ_LEN` e `BATCH_SIZE` e osserva come cambia il costo:
+Poi misurate l'effetto sulla latenza, confrontando le due esecuzioni:
 
 ```bash
+python client.py --mode bench --n 10
 SEQ_LEN=64 BATCH_SIZE=8 python client.py --mode bench --n 10
 ```
+
+---
+
+## Su GCP (Cloud Run)
+
+Ogni shard viene deployato come service Cloud Run indipendente (`lab07-shard-0`,
+`lab07-shard-1`, ...), a partire dalla stessa immagine Docker.
+
+### Prerequisiti
+
+- Google Cloud CLI e Docker installati, con Docker in esecuzione
+- Bash 4 o successivo. Su macOS quello di sistema è il 3.2: installarne uno recente
+  (`brew install bash`)
+
+Aprite `gcp/deploy.sh` e sostituite il valore di `PROJECT` con l'ID del vostro progetto.
+Poi configurate l'ambiente:
+
+```bash
+export PROJECT_ID="<ID_DEL_PROGETTO_GCP>"    # lo stesso scritto in deploy.sh
+export REGION="europe-west4"
+
+gcloud auth login
+gcloud config set project $PROJECT_ID
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com
+gcloud auth configure-docker ${REGION}-docker.pkg.dev
+
+# Solo se il repository ias-repo non esiste ancora
+gcloud artifacts repositories create ias-repo \
+    --repository-format=docker --location=$REGION
+```
+
+### Deploy
+
+```bash
+cd gcp/                                        # lo script va lanciato da qui
+export DOCKER_DEFAULT_PLATFORM=linux/amd64     # necessario sui Mac con chip Apple
+bash deploy.sh                                 # 2 shard
+```
+
+Al termine lo script stampa l'URL di ogni shard. Il punto di ingresso è lo shard 0.
+
+### Test e benchmark
+
+```bash
+cd ../local/
+export ROUTER_URL=$(gcloud run services describe lab07-shard-0 \
+    --region=$REGION --format="value(status.url)")
+
+python client.py --mode single
+python client.py --mode bench --n 30
+```
+
+### Passare a 4 shard
+
+I service hanno gli stessi nomi, quindi il nuovo deploy sostituisce quello a 2 shard:
+annotate i risultati del benchmark **prima** di procedere.
+
+```bash
+cd ../gcp/
+N_SHARDS=4 bash deploy.sh
+```
+
+Ripetete il benchmark e confrontate. Per tornare da 4 a 2 shard eliminate prima i
+service, altrimenti `lab07-shard-2` e `lab07-shard-3` restano attivi.
+
+### Pulizia
+
+I service sono creati con `--min-instances=1`: **consumano crediti anche senza richieste**.
+A fine esercitazione eliminateli:
+
+```bash
+cd ../gcp/
+bash deploy.sh --delete
+
+# Controllo: non deve comparire alcun service lab07-shard-*
+gcloud run services list --region=$REGION
+```
+
+L'immagine resta in Artifact Registry: per eliminarla si veda il
+[README principale](../README.md#eliminare-le-risorse-a-pagamento).
 
 ---
 
@@ -257,5 +353,5 @@ Client HTTP
 
 - **Serializzazione**: usiamo JSON per trasportare i tensori tra shard.
    Con batch=1, seq=16, d\_model=256, il tensore è ~16 KB come dati binari
-   ma ~200 KB come JSON. Quale formato binario useresti in produzione?
+   ma ~85 KB come JSON. Quale formato binario useresti in produzione?
    (Protocol Buffers, Apache Arrow, pickled tensors — pro e contro di ciascuno.)

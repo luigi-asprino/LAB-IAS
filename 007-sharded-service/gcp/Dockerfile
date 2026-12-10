@@ -1,5 +1,5 @@
 # =============================================================================
-# Dockerfile — Lezione 9: Sharded Service Pattern su Cloud Run
+# Dockerfile — Lezione 7: Sharded Service Pattern su Cloud Run
 # =============================================================================
 #
 # Questo Dockerfile produce UN'UNICA immagine parametrizzabile via variabili
@@ -13,7 +13,7 @@
 #   - HTTPS out of the box: non serve configurare certificati
 #
 # Differenza rispetto alle lezioni precedenti (Custom Training Job):
-#   - Le lezioni 5–8 usavano Vertex AI Custom Jobs (batch, terminano quando finiscono)
+#   - Le lezioni 4 e 5 usavano Vertex AI Custom Jobs (batch, terminano quando finiscono)
 #   - Questa lezione usa Cloud Run (serving, rimane attivo finché non viene eliminato)
 #   - Il modello di pricing è diverso: Custom Jobs pagano per il tempo di VM,
 #     Cloud Run paga per il numero di richieste e il tempo CPU.

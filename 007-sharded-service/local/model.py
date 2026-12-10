@@ -1,5 +1,5 @@
 # =============================================================================
-# model.py — Modello per la Lezione 9: Sharded Service Pattern
+# model.py — Modello per la Lezione 7: Sharded Service Pattern
 # =============================================================================
 #
 # Questo modulo definisce un Transformer semplificato progettato per essere
@@ -22,10 +22,17 @@
 # Con N_SHARDS=4 ogni shard ospita 2 layer (total_layers // N_SHARDS = 2).
 # L'embedding rimane sempre su shard 0, la head su shard N-1.
 #
+# Semplificazione: manca il positional encoding
+# ---------------------------------------------
+# L'embedding codifica solo l'identità dei token, non la posizione: il logit
+# calcolato sul [CLS] non cambia permutando gli altri token. Per osservare il
+# pattern di sharding non è rilevante; in un Transformer reale le posizioni
+# andrebbero sommate all'embedding nello shard 0.
+#
 # Perché questo design?
 # ---------------------
-# In un modello reale come GPT-2 Large (~1.5B param, ~6 GB in fp32) o
-# LLaMA-7B (~28 GB in fp32), i pesi non entrano in una singola GPU.
+# In un modello reale come LLaMA-70B (~280 GB in fp32) i pesi non entrano
+# in una singola GPU. (GPT-2 Large, 774M parametri, ~3 GB, ci starebbe.)
 # Distribuire i layer tra più nodi (layer sharding / pipeline parallelism)
 # è la strategia più semplice da implementare: ogni nodo carica solo
 # i propri pesi, il tensore di attivazione viaggia in rete da shard a shard.
@@ -36,7 +43,7 @@
 #
 # Dimensioni indicative (d_model=256, 8 layer, vocab=30522):
 #   Embedding:          30522 × 256 ≈ 7.8M parametri (~30 MB)
-#   Ogni TransformerBlock: ~525K parametri (~2 MB)
+#   Ogni TransformerBlock: ~527K parametri (~2 MB)
 #   Head:               256 × 2 = 512 parametri (trascurabile)
 #   Totale:             ~12M parametri (~46 MB)
 # =============================================================================
@@ -56,15 +63,15 @@ class TransformerBlock(nn.Module):
     È l'unità di partizionamento: ogni shard ne riceve un sottoinsieme
     contiguo. Un blocco con d_model=256, nhead=4, dim_ff=512 ha:
 
-        MultiheadAttention: 4 × (256×64 + 64)×3 proiezioni + output proj
-                            ≈ 4 × (256×256 + 256) × 4 = ~525K param
+        MultiheadAttention: proiezioni Q, K, V e di output
+                            4 × (256×256 + 256) ≈ 263K param
 
         FeedForward:        256×512 + 512 + 512×256 + 256
-                            ≈ 262K param
+                            ≈ 263K param
 
         LayerNorm (×2):     2 × (256 + 256) = 1K param
 
-    Parametri del blocco: ~526K  (~2 MB in float32)
+    Parametri del blocco: ~527K  (~2 MB in float32)
 
     Input/output: tensore (batch_size, seq_len, d_model).
     La forma è invariante tra blocchi: è il contratto che rende possibile
