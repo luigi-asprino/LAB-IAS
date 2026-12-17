@@ -26,7 +26,7 @@ Le lezioni sincrone si svolgono dalle 14:00 alle 16:00 e saranno registrate.
 | 5 | 19 novembre | Parameter server pattern e collective communication pattern | [`005-parameter-server-collective-communication`](005-parameter-server-collective-communication), [slide](https://docs.google.com/presentation/d/1rgdHeoP0ISOmM_teruvDDxEqRS4xXKwomtdV0FIjP28/edit?usp=sharing) |
 | 6 | 26 novembre | Elasticity e fault-tolerance: Spot VM e checkpoint automatici | [`006-fault-tolerance-elasticity`](006-fault-tolerance-elasticity), [slide](https://docs.google.com/presentation/d/18T0Dr9P-jChl8iMX8pD0a9X73rmnRsju1BS51RMphjI/edit?usp=sharing) |
 | 7 | 10 dicembre | Sharded service pattern: serving di modelli di grandi dimensioni | [`007-sharded-service`](007-sharded-service), [slide](https://docs.google.com/presentation/d/1-mqgv_BlUVaSM9nenHmCQBu8WZTQJVF-XTz4SMXBXSw/edit?usp=sharing) |
-| 8 | 17 dicembre | Fan-in/fan-out, synchronous/asynchronous e step memoization | in preparazione |
+| 8 | 17 dicembre | Fan-in/fan-out, synchronous/asynchronous e step memoization | [`008-fan-in-fan-out-memoization`](008-fan-in-fan-out-memoization), [slide](https://docs.google.com/presentation/d/1AJtIQr2Oxsa2-mGAxo09o6LhJbwIuJnz1Z7pXH-lZ7I/edit?usp=sharing) |
 | 9 | TBD | TBD | in preparazione |
 
 

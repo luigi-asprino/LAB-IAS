@@ -1,0 +1,7 @@
+# File generati durante l'esercitazione: non vanno committati
+local_outputs/
+.step_cache/
+pipeline.yaml
+env.sh
+__pycache__/
+key.json

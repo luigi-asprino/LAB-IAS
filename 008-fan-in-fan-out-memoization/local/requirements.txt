@@ -1,0 +1,9 @@
+kfp>=2.18
+torch
+fastapi
+uvicorn
+celery[redis]
+redis
+requests
+
+numpy<2; sys_platform == "darwin" and platform_machine == "x86_64"
